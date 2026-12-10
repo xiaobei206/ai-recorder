@@ -10,18 +10,22 @@ const { attachNetwork } = require('./network');
 const { ProxyManager } = require('./proxy/proxy-manager');
 
 const SITES = Object.freeze({
-  deepseek: 'https://chat.deepseek.com',
-  gemini: 'https://gemini.google.com/app',
-  chatgpt: 'https://chatgpt.com',
+  deepseek: { label: 'DeepSeek', url: 'https://chat.deepseek.com', partition: 'persist:site' },
+  gemini: { label: 'Gemini', url: 'https://gemini.google.com/app', partition: 'persist:site-gemini' },
+  chatgpt: { label: 'ChatGPT', url: 'https://chatgpt.com', partition: 'persist:site-chatgpt' },
 });
+const SITE_KEYS = Object.keys(SITES);
 const PANEL_WIDTH = 440;
 
 let windowRef = null;
-let siteView = null;
+let siteViews = new Map();
+let siteSessions = new Map();
+let loadedSites = new Set();
 let panelView = null;
+let activeSite = 'deepseek';
 let store = null;
 let proxyManager = null;
-let detachNetwork = null;
+let detachNetworks = new Map();
 let proxyLoginHandler = null;
 let shutdownStarted = false;
 let allowQuit = false;
@@ -39,8 +43,11 @@ function isPanelSender(event) {
   return Boolean(panelView && event.sender === panelView.webContents);
 }
 
-function isSiteSender(event) {
-  return Boolean(siteView && event.sender === siteView.webContents);
+function siteKeyForWebContents(webContents) {
+  for (const [key, view] of siteViews) {
+    if (view.webContents === webContents) return key;
+  }
+  return '';
 }
 
 function sendProxyState(state) {
@@ -49,20 +56,54 @@ function sendProxyState(state) {
   }
 }
 
+function currentSiteInfo() {
+  const config = SITES[activeSite];
+  const view = siteViews.get(activeSite);
+  let host = '';
+  if (view) {
+    try { host = new URL(view.webContents.getURL()).hostname; } catch (_error) {}
+  }
+  return { key: activeSite, label: config.label, host: host };
+}
+
+function announceActiveSite() {
+  if (panelView && !panelView.webContents.isDestroyed()) {
+    panelView.webContents.send('site:changed', currentSiteInfo());
+  }
+}
+
 function layoutViews() {
-  if (!windowRef || !siteView || !panelView) return;
+  if (!windowRef || !panelView || !siteViews.size) return;
   const bounds = windowRef.getContentBounds();
   const panelWidth = Math.min(PANEL_WIDTH, Math.max(360, Math.floor(bounds.width * 0.45)));
   const siteWidth = Math.max(320, bounds.width - panelWidth);
-  siteView.setBounds({ x: 0, y: 0, width: siteWidth, height: bounds.height });
+  for (const [key, view] of siteViews) {
+    view.setBounds({ x: 0, y: 0, width: siteWidth, height: bounds.height });
+    view.setVisible(key === activeSite);
+  }
   panelView.setBounds({ x: siteWidth, y: 0, width: Math.max(0, bounds.width - siteWidth), height: bounds.height });
+}
+
+function selectSite(key) {
+  if (!Object.prototype.hasOwnProperty.call(SITES, key) || !siteViews.has(key)) return;
+  activeSite = key;
+  layoutViews();
+  const view = siteViews.get(key);
+  if (!loadedSites.has(key)) {
+    loadedSites.add(key);
+    view.webContents.loadURL(SITES[key].url).catch((error) => {
+      loadedSites.delete(key);
+      console.error(SITES[key].label + ' 加载失败；请检查网络或代理设置。', error && error.message ? error.message : '');
+    });
+  }
+  announceActiveSite();
 }
 
 function registerProxyAuthentication() {
   if (proxyLoginHandler) app.removeListener('login', proxyLoginHandler);
   proxyLoginHandler = (event, webContents, details, authInfo, callback) => {
     if (!authInfo || authInfo.isProxy !== true) return;
-    if (!siteView || webContents !== siteView.webContents) return;
+    if (!siteKeyForWebContents(webContents)) return;
     const credentials = proxyManager && proxyManager.getAuthCredentials();
     if (!credentials) return;
     event.preventDefault();
@@ -74,7 +115,7 @@ function registerProxyAuthentication() {
 function registerIpc() {
   ipcMain.handle('app:get-state', (event) => {
     if (!isPanelSender(event)) throw new Error('无权读取应用状态。');
-    return { entries: store.all(), proxy: proxyManager.publicState() };
+    return { entries: store.all(), proxy: proxyManager.publicState(), activeSite: activeSite };
   });
   ipcMain.handle('proxy:apply', async (event, payload) => {
     if (!isPanelSender(event)) throw new Error('无权修改代理设置。');
@@ -102,28 +143,44 @@ function registerIpc() {
     await fs.promises.writeFile(result.filePath, text, 'utf8');
     return { saved: true };
   });
-  ipcMain.on('records:clear', (event) => {
-    if (!isPanelSender(event)) return;
-    store.clear().catch(() => {});
-    if (panelView && !panelView.webContents.isDestroyed()) panelView.webContents.send('records:reset');
+  ipcMain.on('records:clear', (event, siteKey) => {
+    if (!isPanelSender(event) || !SITE_KEYS.includes(siteKey)) return;
+    store.clearSite(siteKey).then(() => {
+      if (panelView && !panelView.webContents.isDestroyed()) {
+        panelView.webContents.send('records:site-reset', { siteKey: siteKey });
+      }
+    }).catch((error) => {
+      console.error('清空 AI 记录失败：', error && error.message ? error.message : '未知错误');
+    });
   });
   ipcMain.on('site:navigate', (event, key) => {
-    if (!isPanelSender(event) || typeof key !== 'string' || !Object.prototype.hasOwnProperty.call(SITES, key)) return;
-    siteView.webContents.loadURL(SITES[key]).catch(() => {});
+    if (!isPanelSender(event) || typeof key !== 'string') return;
+    selectSite(key);
   });
   ipcMain.on('dom:update', (event, payload) => {
-    if (!isSiteSender(event) || !payload || typeof payload !== 'object') return;
+    const siteKey = siteKeyForWebContents(event.sender);
+    if (!siteKey || !payload || typeof payload !== 'object') return;
+    const view = siteViews.get(siteKey);
     let host = 'unknown';
-    try { host = new URL(siteView.webContents.getURL()).hostname; } catch (_error) {}
-    store.ingestDom({ id: payload.id, site: host, text: payload.text });
+    try { host = new URL(view.webContents.getURL()).hostname; } catch (_error) {}
+    store.ingestDom({
+      id: payload.id,
+      site: host,
+      siteKey: siteKey,
+      text: payload.text,
+    });
   });
 }
 
 async function createApplicationWindow() {
   const userData = app.getPath('userData');
   store = new Store(path.join(userData, 'log.json'));
-  const siteSession = session.fromPartition('persist:site');
-  proxyManager = new ProxyManager(siteSession, userData);
+
+  for (const key of SITE_KEYS) {
+    const config = SITES[key];
+    siteSessions.set(key, session.fromPartition(config.partition));
+  }
+  proxyManager = new ProxyManager(Array.from(siteSessions.values()), userData);
   registerProxyAuthentication();
   await proxyManager.initialize();
 
@@ -131,41 +188,45 @@ async function createApplicationWindow() {
     width: 1500, height: 950, minWidth: 1050, minHeight: 650,
     title: 'AI Recorder', backgroundColor: '#111827',
   });
-  siteView = new WebContentsView({
-    webPreferences: {
-      session: siteSession,
-      preload: path.join(__dirname, 'preload-site.js'),
-      sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true,
-    },
-  });
+
+  for (const key of SITE_KEYS) {
+    const siteSession = siteSessions.get(key);
+    const view = new WebContentsView({
+      webPreferences: {
+        session: siteSession,
+        preload: path.join(__dirname, 'preload-site.js'),
+        sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true,
+      },
+    });
+    siteViews.set(key, view);
+    windowRef.contentView.addChildView(view);
+
+    view.webContents.setWindowOpenHandler(({ url }) => {
+      if (validWebUrl(url)) view.webContents.loadURL(url).catch(() => {});
+      return { action: 'deny' };
+    });
+    view.webContents.on('will-navigate', (event, url) => {
+      if (!validWebUrl(url)) event.preventDefault();
+    });
+    view.webContents.on('did-navigate', () => {
+      if (key === activeSite) announceActiveSite();
+    });
+    detachNetworks.set(key, attachNetwork(view.webContents, (event) => {
+      store.ingestNet(Object.assign({}, event, { siteKey: key }));
+    }));
+  }
+
   panelView = new WebContentsView({
     webPreferences: {
       preload: path.join(__dirname, 'preload-panel.js'),
       sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true,
     },
   });
-
-  windowRef.contentView.addChildView(siteView);
   windowRef.contentView.addChildView(panelView);
   layoutViews();
   windowRef.on('resize', layoutViews);
 
-  siteView.webContents.setWindowOpenHandler(({ url }) => {
-    if (validWebUrl(url)) siteView.webContents.loadURL(url).catch(() => {});
-    return { action: 'deny' };
-  });
-  siteView.webContents.on('will-navigate', (event, url) => {
-    if (!validWebUrl(url)) event.preventDefault();
-  });
-  siteView.webContents.on('did-navigate', (_event, url) => {
-    if (!panelView || panelView.webContents.isDestroyed()) return;
-    let host = '';
-    try { host = new URL(url).hostname; } catch (_error) {}
-    panelView.webContents.send('site:changed', host);
-  });
   panelView.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-
-  detachNetwork = attachNetwork(siteView.webContents, (event) => store.ingestNet(event));
   store.onFlush((entries) => {
     if (panelView && !panelView.webContents.isDestroyed()) panelView.webContents.send('records:upsert', entries);
   });
@@ -173,9 +234,7 @@ async function createApplicationWindow() {
   registerIpc();
 
   windowRef.show();
-  siteView.webContents.loadURL(SITES.deepseek).catch((error) => {
-    console.error('AI 网站加载失败；请检查网络或代理设置。', error && error.message ? error.message : '');
-  });
+  selectSite('deepseek');
   panelView.webContents.loadFile(path.join(__dirname, 'panel.html')).catch((error) => {
     console.error('记录面板加载失败。', error && error.message ? error.message : '');
   });
@@ -195,15 +254,15 @@ app.on('before-quit', (event) => {
   if (store) tasks.push(store.close().catch(() => {}));
   if (proxyManager) tasks.push(proxyManager.stop().catch(() => {}));
   Promise.all(tasks).finally(() => {
-    if (detachNetwork) {
-      try { detachNetwork(); } catch (_error) {}
-      detachNetwork = null;
+    for (const detach of detachNetworks.values()) {
+      try { detach(); } catch (_error) {}
     }
+    detachNetworks.clear();
     if (proxyLoginHandler) {
       app.removeListener('login', proxyLoginHandler);
       proxyLoginHandler = null;
     }
-    for (const view of [siteView, panelView]) {
+    for (const view of Array.from(siteViews.values()).concat(panelView ? [panelView] : [])) {
       if (view && !view.webContents.isDestroyed()) {
         try { view.webContents.destroy(); } catch (_error) {}
       }

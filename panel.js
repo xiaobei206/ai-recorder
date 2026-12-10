@@ -4,10 +4,31 @@ const list = document.getElementById('list');
 const entries = new Map();
 const nodes = new Map();
 let selectedKind = 'parsed';
+let selectedSite = 'deepseek';
+
 const KIND_LABELS = { parsed: '网络解析', dom: '页面文字', raw: '原始流' };
+const SITE_LABELS = { deepseek: 'DeepSeek', gemini: 'Gemini', chatgpt: 'ChatGPT' };
+const SITE_KEYS = Object.keys(SITE_LABELS);
 
 function formatTime(timestamp) {
   try { return new Date(timestamp).toLocaleString(); } catch (_error) { return ''; }
+}
+
+function siteKeyForEntry(entry) {
+  if (entry && SITE_KEYS.includes(entry.siteKey)) return entry.siteKey;
+  let host = '';
+  try {
+    if (entry && entry.url) host = new URL(entry.url).hostname.toLowerCase();
+  } catch (_error) {}
+  if (!host && entry && entry.site) host = String(entry.site).toLowerCase();
+  if (host === 'chat.deepseek.com' || host.endsWith('.deepseek.com')) return 'deepseek';
+  if (host === 'gemini.google.com') return 'gemini';
+  if (host === 'chatgpt.com' || host === 'chat.openai.com' || host.endsWith('.chatgpt.com')) return 'chatgpt';
+  return '';
+}
+
+function belongsToCurrentView(entry) {
+  return entry.kind === selectedKind && siteKeyForEntry(entry) === selectedSite;
 }
 
 function setProxyMessage(message, isError) {
@@ -54,12 +75,19 @@ function createEntry(entry) {
 
 function updateEmpty() {
   const existing = list.querySelector('.empty');
-  const visible = Array.from(entries.values()).some((entry) => entry.kind === selectedKind);
+  const visible = Array.from(entries.values()).some(belongsToCurrentView);
   if (visible) {
     if (existing) existing.remove();
     return;
   }
-  if (!existing) list.appendChild(makeElement('div', 'empty', '还没有' + (KIND_LABELS[selectedKind] || '记录') + '。开始一段 AI 对话后，捕获到的内容会显示在这里。'));
+  if (!existing) {
+    const message = '还没有 ' + SITE_LABELS[selectedSite] + ' 的' + (KIND_LABELS[selectedKind] || '记录') +
+      '。切换到这个 AI 并开始对话后，捕获到的内容会显示在这里。';
+    list.appendChild(makeElement('div', 'empty', message));
+  } else {
+    existing.textContent = '还没有 ' + SITE_LABELS[selectedSite] + ' 的' + (KIND_LABELS[selectedKind] || '记录') +
+      '。切换到这个 AI 并开始对话后，捕获到的内容会显示在这里。';
+  }
 }
 
 function applyEntry(entry) {
@@ -70,9 +98,9 @@ function applyEntry(entry) {
     node = createEntry(entry);
     nodes.set(entry.key, node);
   }
-  node.root.hidden = entry.kind !== selectedKind;
+  node.root.hidden = !belongsToCurrentView(entry);
   node.root.className = 'entry ' + entry.kind;
-  node.site.textContent = String(entry.site || 'unknown') + ' · ' + formatTime(entry.ts);
+  node.site.textContent = String(entry.site || SITE_LABELS[siteKeyForEntry(entry)] || 'unknown') + ' · ' + formatTime(entry.ts);
   node.text.textContent = String(entry.text || '');
   node.retracted.hidden = !entry.retracted;
   node.replacement.hidden = !entry.retracted;
@@ -87,24 +115,41 @@ function upsert(batch) {
   updateEmpty();
 }
 
-function refreshTabs() {
+function refreshVisibility() {
   document.querySelectorAll('.tab').forEach((tab) => {
     tab.classList.toggle('on', tab.dataset.kind === selectedKind);
     tab.setAttribute('aria-selected', String(tab.dataset.kind === selectedKind));
   });
   for (const [key, node] of nodes) {
     const entry = entries.get(key);
-    node.root.hidden = !entry || entry.kind !== selectedKind;
+    node.root.hidden = !entry || !belongsToCurrentView(entry);
   }
   updateEmpty();
 }
 
+function setSelectedSite(info) {
+  const key = typeof info === 'string' ? info : (info && info.key);
+  if (!SITE_KEYS.includes(key)) return;
+  selectedSite = key;
+  document.querySelectorAll('[data-nav]').forEach((button) => {
+    const active = button.dataset.nav === selectedSite;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+    button.setAttribute('aria-selected', String(active));
+  });
+  const label = SITE_LABELS[selectedSite];
+  const host = info && typeof info === 'object' ? String(info.host || '') : '';
+  document.getElementById('siteBadge').textContent = host && host !== label ? label + ' · ' + host : label;
+  refreshVisibility();
+}
+
 function currentTabText() {
   return Array.from(entries.values())
-    .filter((entry) => entry.kind === selectedKind)
+    .filter(belongsToCurrentView)
     .sort((left, right) => left.ts - right.ts)
     .map((entry, index) => {
-      let block = '【' + (index + 1) + '】' + entry.site + ' · ' + formatTime(entry.ts) + '\n' + entry.text;
+      let block = '【' + (index + 1) + '】' + SITE_LABELS[selectedSite] + ' · ' +
+        String(entry.site || '') + ' · ' + formatTime(entry.ts) + '\n' + entry.text;
       if (entry.retracted) block += '\n\n[检测到的替换内容]\n' + (entry.replacement || '');
       return block;
     })
@@ -140,25 +185,35 @@ document.getElementById('proxyType').addEventListener('change', (event) => {
   if (port.value === '1080') port.value = event.target.value === 'http' ? '8080' : '1080';
   else if (port.value === '8080') port.value = event.target.value === 'http' ? '8080' : '1080';
 });
+
 document.querySelectorAll('.tab').forEach((tab) => {
-  tab.addEventListener('click', () => { selectedKind = tab.dataset.kind; refreshTabs(); });
+  tab.addEventListener('click', () => {
+    selectedKind = tab.dataset.kind;
+    refreshVisibility();
+  });
 });
+
 document.querySelectorAll('[data-nav]').forEach((button) => {
   button.addEventListener('click', () => window.api.navigate(button.dataset.nav));
 });
+
 document.getElementById('copyAll').addEventListener('click', () => window.api.copy(currentTabText()));
+
 document.getElementById('export').addEventListener('click', async () => {
   try {
     const result = await window.api.exportTxt(currentTabText());
-    if (result && result.saved) setProxyMessage('当前标签记录已导出。', false);
+    if (result && result.saved) setProxyMessage('当前 AI 标签记录已导出。', false);
   } catch (_error) {
     setProxyMessage('导出失败，请检查保存位置是否可写。', true);
   }
 });
+
 document.getElementById('clear').addEventListener('click', () => {
-  if (!window.confirm('确定清空本机保存的全部记录？此操作无法撤回。')) return;
-  window.api.clear();
+  const message = '确定清空 ' + SITE_LABELS[selectedSite] + ' 的本地记录？其他 AI 的记录不会受到影响。';
+  if (!window.confirm(message)) return;
+  window.api.clear(selectedSite);
 });
+
 document.getElementById('testProxy').addEventListener('click', async () => {
   const config = readProxyForm();
   setProxyMessage('正在测试 ' + (config.type === 'http' ? 'HTTP' : 'SOCKS5') + ' 代理连接与认证……', false);
@@ -169,6 +224,7 @@ document.getElementById('testProxy').addEventListener('click', async () => {
     setProxyMessage(error && error.message ? error.message : '代理测试失败。', true);
   }
 });
+
 document.getElementById('applyProxy').addEventListener('click', async () => {
   const password = document.getElementById('proxyPassword');
   setProxyMessage('正在验证并应用代理……', false);
@@ -188,11 +244,26 @@ window.api.onReset(() => {
   nodes.clear();
   updateEmpty();
 });
+window.api.onSiteReset((payload) => {
+  if (!payload || !SITE_KEYS.includes(payload.siteKey)) return;
+  for (const [key, entry] of entries) {
+    if (siteKeyForEntry(entry) === payload.siteKey) {
+      entries.delete(key);
+      const node = nodes.get(key);
+      if (node) node.root.remove();
+      nodes.delete(key);
+    }
+  }
+  updateEmpty();
+});
 window.api.onProxyStatus(renderProxy);
-window.api.onSiteChanged((host) => { document.getElementById('siteBadge').textContent = host || '等待页面'; });
+window.api.onSiteChanged(setSelectedSite);
 window.api.getState().then((state) => {
   if (state && Array.isArray(state.entries)) upsert(state.entries);
-  if (state) renderProxy(state.proxy);
+  if (state) {
+    setSelectedSite(state.activeSite || 'deepseek');
+    renderProxy(state.proxy);
+  }
 }).catch(() => {
   updateEmpty();
   setProxyMessage('无法读取应用状态，请重新启动应用。', true);

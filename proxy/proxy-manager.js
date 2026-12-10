@@ -24,7 +24,7 @@ function decryptSecret(value) {
 
 class ProxyManager {
   constructor(browserSession, userDataPath) {
-    this.session = browserSession;
+    this.sessions = Array.isArray(browserSession) ? browserSession : [browserSession];
     this.settingsPath = path.join(userDataPath, 'settings.json');
     this.bridge = null;
     this.config = { enabled: false, type: 'socks5', host: '', port: 1080, username: '', password: '' };
@@ -130,7 +130,7 @@ class ProxyManager {
   }
 
   async initialize() {
-    await this.session.setProxy({ proxyRules: 'direct://' });
+    await Promise.all(this.sessions.map((item) => item.setProxy({ proxyRules: 'direct://' })));
     const saved = await this.readSettings();
     if (!saved) return this.publicState();
 
@@ -168,7 +168,7 @@ class ProxyManager {
     } catch (_error) {
       this.config.enabled = false;
       this.status = '代理自动恢复失败，当前保持直连；请检查配置后重新应用。';
-      await this.session.setProxy({ proxyRules: 'direct://' }).catch(() => {});
+      await Promise.all(this.sessions.map((item) => item.setProxy({ proxyRules: 'direct://' }).catch(() => {})));
       this.notify();
       return this.publicState();
     }
@@ -189,8 +189,8 @@ class ProxyManager {
         username: previous.username || '',
         password: previous.password || '',
       };
-      await this.session.setProxy({ proxyRules: 'direct://' });
-      await this.session.closeAllConnections();
+      await Promise.all(this.sessions.map((item) => item.setProxy({ proxyRules: 'direct://' })));
+      await Promise.all(this.sessions.map((item) => item.closeAllConnections()));
       const oldBridge = this.bridge;
       this.bridge = null;
       if (oldBridge) await oldBridge.stop().catch(() => {});
@@ -237,10 +237,10 @@ class ProxyManager {
     }
 
     try {
-      await this.session.setProxy({ proxyRules });
+      await Promise.all(this.sessions.map((item) => item.setProxy({ proxyRules })));
       this.config = config;
       this.needsCredentials = false;
-      await this.session.closeAllConnections();
+      await Promise.all(this.sessions.map((item) => item.closeAllConnections()));
     } catch (error) {
       if (nextBridge) await nextBridge.stop().catch(() => {});
       this.config = previous;

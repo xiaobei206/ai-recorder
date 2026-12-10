@@ -11,22 +11,23 @@
   <header id="header">
     <div class="brand-row">
       <div class="brand"><span class="brand-dot"></span><strong>AI Recorder</strong></div>
-      <span id="siteBadge" class="site-badge">等待页面</span>
+      <span id="siteBadge" class="site-badge">DeepSeek</span>
     </div>
-    <nav class="site-nav" aria-label="AI 站点">
-      <button data-nav="deepseek" class="site-button">DeepSeek</button>
-      <button data-nav="gemini" class="site-button">Gemini</button>
-      <button data-nav="chatgpt" class="site-button">ChatGPT</button>
+    <nav class="site-nav" role="tablist" aria-label="AI 标签">
+      <button data-nav="deepseek" class="site-button active" role="tab" aria-pressed="true">DeepSeek</button>
+      <button data-nav="gemini" class="site-button" role="tab" aria-pressed="false">Gemini</button>
+      <button data-nav="chatgpt" class="site-button" role="tab" aria-pressed="false">ChatGPT</button>
     </nav>
+    <p class="site-hint">每个 AI 使用独立登录状态和本地记录；切换标签不会清除其他 AI 的内容。</p>
     <div class="tab-row" role="tablist" aria-label="记录类型">
-      <button class="tab on" data-kind="parsed" role="tab">网络解析</button>
-      <button class="tab" data-kind="dom" role="tab">页面文字</button>
-      <button class="tab" data-kind="raw" role="tab">原始流</button>
+      <button class="tab on" data-kind="parsed" role="tab" aria-selected="true">网络解析</button>
+      <button class="tab" data-kind="dom" role="tab" aria-selected="false">页面文字</button>
+      <button class="tab" data-kind="raw" role="tab" aria-selected="false">原始流</button>
     </div>
     <div class="action-row">
-      <button id="copyAll" class="button secondary">复制当前标签</button>
+      <button id="copyAll" class="button secondary">复制当前 AI</button>
       <button id="export" class="button secondary">导出 TXT</button>
-      <button id="clear" class="button danger-outline">清空</button>
+      <button id="clear" class="button danger-outline">清空当前</button>
     </div>
     <details id="proxySettings">
       <summary>HTTP / SOCKS5 代理</summary>
@@ -65,12 +66,12 @@
           <button id="applyProxy" class="button primary">应用代理</button>
         </div>
         <p id="proxyStatus" class="proxy-status" aria-live="polite">直连模式</p>
-        <p class="small-note">支持无认证代理和用户名/密码认证。代理故障时请求失败，不会自动直连；可用系统安全存储时认证信息会加密保存。</p>
+        <p class="small-note">代理作用于全部 AI 标签。支持无认证代理和用户名/密码认证；故障时不会自动回退直连。</p>
       </div>
     </details>
   </header>
   <main id="list" aria-live="polite"></main>
-  <footer id="footer">记录仅保存在本机 · 可随时导出或清空</footer>
+  <footer id="footer">记录仅保存在本机 · 当前清空操作只影响所选 AI</footer>
   <script src="panel.js"></script>
 </body>
 </html>
