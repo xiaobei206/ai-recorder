@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { safeStorage } = require('electron');
 const { Socks5HttpBridge, normalizeProxyConfig, testSocks5Handshake } = require('./socks5-http-bridge');
+const { formattedProxyHost, testHttpProxy } = require('./http-proxy');
 
 function encryptionAvailable() {
   try {
@@ -26,7 +27,7 @@ class ProxyManager {
     this.session = browserSession;
     this.settingsPath = path.join(userDataPath, 'settings.json');
     this.bridge = null;
-    this.config = { enabled: false, host: '', port: 1080, username: '', password: '' };
+    this.config = { enabled: false, type: 'socks5', host: '', port: 1080, username: '', password: '' };
     this.status = '直连模式';
     this.needsCredentials = false;
     this.listeners = new Set();
@@ -47,6 +48,7 @@ class ProxyManager {
   publicState() {
     return {
       enabled: Boolean(this.config.enabled),
+      type: this.config.type || 'socks5',
       host: this.config.host || '',
       port: Number(this.config.port || 1080),
       username: this.config.username || '',
@@ -54,6 +56,12 @@ class ProxyManager {
       needsCredentials: this.needsCredentials,
       status: this.status,
     };
+  }
+
+  getAuthCredentials() {
+    if (!this.config.enabled || this.config.type !== 'http' ||
+        !this.config.username || !this.config.password) return null;
+    return { username: this.config.username, password: this.config.password };
   }
 
   async readSettings() {
@@ -73,6 +81,7 @@ class ProxyManager {
       }
       return {
         enabled: raw.enabled === true,
+        type: raw.type === 'http' ? 'http' : 'socks5',
         host: String(raw.host || ''),
         port: Number(raw.port || 1080),
         username,
@@ -90,8 +99,9 @@ class ProxyManager {
     const canEncrypt = encryptionAvailable();
     const saved = {
       enabled: Boolean(enabled && (!hasCredentials || canEncrypt)),
+      type: config.type === 'http' ? 'http' : 'socks5',
       host: config.host || '',
-      port: Number(config.port || 1080),
+      port: Number(config.port || (config.type === 'http' ? 8080 : 1080)),
       hasCredentials,
       usernameEncrypted: '',
       passwordEncrypted: '',
@@ -126,8 +136,9 @@ class ProxyManager {
 
     this.config = {
       enabled: false,
+      type: saved.type,
       host: saved.host,
-      port: Number.isInteger(saved.port) && saved.port > 0 ? saved.port : 1080,
+      port: Number.isInteger(saved.port) && saved.port > 0 ? saved.port : (saved.type === 'http' ? 8080 : 1080),
       username: saved.username,
       password: saved.password,
     };
@@ -148,6 +159,7 @@ class ProxyManager {
     try {
       return await this.apply({
         enabled: true,
+        type: saved.type,
         host: saved.host,
         port: saved.port,
         username: saved.username,
@@ -164,13 +176,16 @@ class ProxyManager {
 
   async apply(input, options) {
     const opts = options || {};
+    const previous = this.config;
     const requestedEnabled = input && input.enabled === true;
+    const type = input && input.type === 'http' ? 'http' : ((input && input.type === 'socks5') ? 'socks5' : (previous.type || 'socks5'));
+
     if (!requestedEnabled) {
-      const previous = this.config;
       const config = {
         enabled: false,
+        type,
         host: String((input && input.host) || previous.host || ''),
-        port: Number((input && input.port) || previous.port || 1080),
+        port: Number((input && input.port) || previous.port || (type === 'http' ? 8080 : 1080)),
         username: previous.username || '',
         password: previous.password || '',
       };
@@ -181,7 +196,7 @@ class ProxyManager {
       if (oldBridge) await oldBridge.stop().catch(() => {});
       this.config = config;
       this.needsCredentials = false;
-      this.status = '直连模式（SOCKS5 已关闭）';
+      this.status = '直连模式（代理已关闭）';
       if (opts.persist !== false) {
         const warning = await this.persistSettings(config, false);
         if (warning) this.status += '；' + warning;
@@ -199,29 +214,44 @@ class ProxyManager {
     if (supplied.username && !supplied.password &&
         this.config.password && supplied.username === this.config.username &&
         String(supplied.host || '').trim() === this.config.host &&
-        Number(supplied.port) === this.config.port) {
+        Number(supplied.port) === this.config.port &&
+        type === this.config.type) {
       supplied.password = this.config.password;
     }
-    const config = normalizeProxyConfig(supplied);
-    await testSocks5Handshake(config);
 
-    const nextBridge = new Socks5HttpBridge(config);
-    await nextBridge.start();
+    const normalized = normalizeProxyConfig(supplied);
+    const config = { enabled: true, type, ...normalized };
+    let nextBridge = null;
+    let proxyRules = '';
+
+    if (type === 'socks5') {
+      await testSocks5Handshake(normalized);
+      nextBridge = new Socks5HttpBridge(normalized);
+      await nextBridge.start();
+      proxyRules = 'http=127.0.0.1:' + nextBridge.port + ';https=127.0.0.1:' + nextBridge.port;
+    } else {
+      const result = await testHttpProxy(normalized);
+      proxyRules = 'http=' + formattedProxyHost(normalized.host) + ':' + normalized.port +
+        ';https=' + formattedProxyHost(normalized.host) + ':' + normalized.port;
+      this.status = result.message;
+    }
+
     try {
-      await this.session.setProxy({
-        proxyRules: 'http=127.0.0.1:' + nextBridge.port + ';https=127.0.0.1:' + nextBridge.port,
-      });
+      await this.session.setProxy({ proxyRules });
+      this.config = config;
+      this.needsCredentials = false;
       await this.session.closeAllConnections();
     } catch (error) {
-      await nextBridge.stop().catch(() => {});
+      if (nextBridge) await nextBridge.stop().catch(() => {});
+      this.config = previous;
       throw new Error('代理设置失败：' + String(error.message || '未知错误'));
     }
 
     const oldBridge = this.bridge;
     this.bridge = nextBridge;
-    this.config = { enabled: true, ...config };
+    this.config = config;
     this.needsCredentials = false;
-    this.status = 'SOCKS5 握手成功，代理已应用';
+    this.status = type === 'http' ? 'HTTP 代理已应用' : 'SOCKS5 握手成功，代理已应用';
     if (opts.persist !== false) {
       const warning = await this.persistSettings(config, true);
       if (warning) this.status += '；' + warning;
@@ -232,7 +262,9 @@ class ProxyManager {
   }
 
   async test(input) {
+    const type = input && input.type === 'http' ? 'http' : 'socks5';
     const config = normalizeProxyConfig(input);
+    if (type === 'http') return testHttpProxy(config);
     await testSocks5Handshake(config);
     return { success: true, message: 'SOCKS5 方法协商与认证成功。' };
   }

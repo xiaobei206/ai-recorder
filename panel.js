@@ -4,12 +4,7 @@ const list = document.getElementById('list');
 const entries = new Map();
 const nodes = new Map();
 let selectedKind = 'parsed';
-
-const KIND_LABELS = {
-  parsed: '网络解析',
-  dom: '页面文字',
-  raw: '原始流',
-};
+const KIND_LABELS = { parsed: '网络解析', dom: '页面文字', raw: '原始流' };
 
 function formatTime(timestamp) {
   try { return new Date(timestamp).toLocaleString(); } catch (_error) { return ''; }
@@ -31,7 +26,6 @@ function makeElement(tag, className, text) {
 function createEntry(entry) {
   const root = makeElement('article', 'entry ' + entry.kind);
   root.dataset.key = entry.key;
-
   const heading = makeElement('div', 'entry-head');
   const meta = makeElement('div', 'entry-meta');
   const site = makeElement('span', 'entry-site');
@@ -43,7 +37,6 @@ function createEntry(entry) {
   const replacement = makeElement('div', 'replacement');
   const replacementTitle = makeElement('span', 'replacement-title', '检测到的替换内容');
   const replacementText = makeElement('pre', 'entry-text');
-
   retracted.hidden = true;
   replacement.hidden = true;
   replacement.append(replacementTitle, replacementText);
@@ -56,7 +49,6 @@ function createEntry(entry) {
     if (current) window.api.copy(current.text || '');
   });
   list.appendChild(root);
-
   return { root, site, retracted, text, replacement, replacementText };
 }
 
@@ -122,18 +114,20 @@ function currentTabText() {
 function renderProxy(state) {
   if (!state) return;
   document.getElementById('proxyEnabled').checked = Boolean(state.enabled);
+  document.getElementById('proxyType').value = state.type === 'http' ? 'http' : 'socks5';
   document.getElementById('proxyHost').value = String(state.host || '');
-  document.getElementById('proxyPort').value = String(state.port || 1080);
+  document.getElementById('proxyPort').value = String(state.port || (state.type === 'http' ? 8080 : 1080));
   document.getElementById('proxyUsername').value = String(state.username || '');
   const password = document.getElementById('proxyPassword');
   password.value = '';
-  password.placeholder = state.hasCredentials ? '留空沿用已保存密码' : '无认证可留空';
+  password.placeholder = state.hasCredentials ? '留空沿用已保存密码' : '不需要认证时留空';
   setProxyMessage(state.status || (state.enabled ? '已启用代理' : '直连模式'), false);
 }
 
 function readProxyForm() {
   return {
     enabled: document.getElementById('proxyEnabled').checked,
+    type: document.getElementById('proxyType').value,
     host: document.getElementById('proxyHost').value.trim(),
     port: document.getElementById('proxyPort').value,
     username: document.getElementById('proxyUsername').value,
@@ -141,21 +135,18 @@ function readProxyForm() {
   };
 }
 
-document.querySelectorAll('.tab').forEach((tab) => {
-  tab.addEventListener('click', () => {
-    selectedKind = tab.dataset.kind;
-    refreshTabs();
-  });
+document.getElementById('proxyType').addEventListener('change', (event) => {
+  const port = document.getElementById('proxyPort');
+  if (port.value === '1080') port.value = event.target.value === 'http' ? '8080' : '1080';
+  else if (port.value === '8080') port.value = event.target.value === 'http' ? '8080' : '1080';
 });
-
+document.querySelectorAll('.tab').forEach((tab) => {
+  tab.addEventListener('click', () => { selectedKind = tab.dataset.kind; refreshTabs(); });
+});
 document.querySelectorAll('[data-nav]').forEach((button) => {
   button.addEventListener('click', () => window.api.navigate(button.dataset.nav));
 });
-
-document.getElementById('copyAll').addEventListener('click', () => {
-  window.api.copy(currentTabText());
-});
-
+document.getElementById('copyAll').addEventListener('click', () => window.api.copy(currentTabText()));
 document.getElementById('export').addEventListener('click', async () => {
   try {
     const result = await window.api.exportTxt(currentTabText());
@@ -164,22 +155,20 @@ document.getElementById('export').addEventListener('click', async () => {
     setProxyMessage('导出失败，请检查保存位置是否可写。', true);
   }
 });
-
 document.getElementById('clear').addEventListener('click', () => {
   if (!window.confirm('确定清空本机保存的全部记录？此操作无法撤回。')) return;
   window.api.clear();
 });
-
 document.getElementById('testProxy').addEventListener('click', async () => {
-  setProxyMessage('正在测试 SOCKS5 连接与认证……', false);
+  const config = readProxyForm();
+  setProxyMessage('正在测试 ' + (config.type === 'http' ? 'HTTP' : 'SOCKS5') + ' 代理连接与认证……', false);
   try {
-    const result = await window.api.testProxy(readProxyForm());
-    setProxyMessage(result.message || 'SOCKS5 握手成功。', false);
+    const result = await window.api.testProxy(config);
+    setProxyMessage(result.message || '代理握手成功。', false);
   } catch (error) {
     setProxyMessage(error && error.message ? error.message : '代理测试失败。', true);
   }
 });
-
 document.getElementById('applyProxy').addEventListener('click', async () => {
   const password = document.getElementById('proxyPassword');
   setProxyMessage('正在验证并应用代理……', false);
@@ -200,10 +189,7 @@ window.api.onReset(() => {
   updateEmpty();
 });
 window.api.onProxyStatus(renderProxy);
-window.api.onSiteChanged((host) => {
-  document.getElementById('siteBadge').textContent = host || '等待页面';
-});
-
+window.api.onSiteChanged((host) => { document.getElementById('siteBadge').textContent = host || '等待页面'; });
 window.api.getState().then((state) => {
   if (state && Array.isArray(state.entries)) upsert(state.entries);
   if (state) renderProxy(state.proxy);
@@ -211,5 +197,4 @@ window.api.getState().then((state) => {
   updateEmpty();
   setProxyMessage('无法读取应用状态，请重新启动应用。', true);
 });
-
 updateEmpty();
