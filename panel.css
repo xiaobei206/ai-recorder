@@ -32,6 +32,8 @@ button:hover { border-color: color-mix(in srgb, CanvasText 28%, transparent); }
 .tab { border: 0; border-radius: 6px 6px 0 0; background: transparent; color: var(--muted); flex: 1; padding: 7px 4px; }
 .tab.on { color: CanvasText; background: var(--surface); box-shadow: inset 0 -2px var(--blue); }
 .action-row { display: grid; grid-template-columns: 1.25fr 1fr .55fr; gap: 5px; }
+.copy-status { min-height: 17px; margin: 5px 1px 0; color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
+.copy-status.error { color: var(--red); }
 .button { padding: 6px 5px; white-space: nowrap; }
 .primary { background: var(--blue); color: white; border-color: var(--blue); }
 .secondary { background: var(--surface); }

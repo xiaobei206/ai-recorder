@@ -127,9 +127,12 @@ function registerIpc() {
     if (!payload || typeof payload !== 'object') throw new Error('代理配置无效。');
     return proxyManager.test(payload);
   });
-  ipcMain.on('records:copy', (event, text) => {
-    if (!isPanelSender(event)) return;
-    clipboard.writeText(typeof text === 'string' ? text.slice(0, 50000000) : '');
+  ipcMain.handle('records:copy', (event, text) => {
+    if (!isPanelSender(event)) throw new Error('无权复制记录。');
+    if (typeof text !== 'string' || text.length === 0) throw new Error('没有可复制的文字。');
+    if (text.length > 5000000) throw new Error('单次复制最多 500 万字符；较大的记录请使用“导出 TXT”。');
+    clipboard.writeText(text);
+    return { copied: true, characters: text.length };
   });
   ipcMain.handle('records:export', async (event, text) => {
     if (!isPanelSender(event)) throw new Error('无权导出记录。');
@@ -199,6 +202,7 @@ async function createApplicationWindow() {
       },
     });
     siteViews.set(key, view);
+    view.webContents.setBackgroundThrottling(true);
     windowRef.contentView.addChildView(view);
 
     view.webContents.setWindowOpenHandler(({ url }) => {

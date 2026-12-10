@@ -65,12 +65,38 @@ function createEntry(entry) {
   meta.append(site, labels);
   heading.append(meta, copyButton);
   root.append(heading, text, replacement);
-  copyButton.addEventListener('click', () => {
+  copyButton.addEventListener('click', async () => {
     const current = entries.get(entry.key);
-    if (current) window.api.copy(current.text || '');
+    if (!current || !current.text) {
+      showCopyStatus('这条记录目前没有文字可复制。', true);
+      return;
+    }
+    try {
+      const result = await window.api.copy(current.text);
+      showCopyStatus('已复制 ' + Number(result.characters || 0).toLocaleString() + ' 个字符。', false);
+    } catch (error) {
+      showCopyStatus(error && error.message ? error.message : '复制失败，请重试。', true);
+    }
   });
   list.appendChild(root);
-  return { root, site, retracted, text, replacement, replacementText };
+  return { root, site, retracted, text, replacement, replacementText, copyButton };
+}
+
+function renderEntry(entry, node) {
+  node.root.className = 'entry ' + entry.kind;
+  node.site.textContent = String(entry.site || SITE_LABELS[siteKeyForEntry(entry)] || 'unknown') + ' · ' + formatTime(entry.ts);
+  node.text.textContent = String(entry.text || '');
+  node.retracted.hidden = !entry.retracted;
+  node.replacement.hidden = !entry.retracted;
+  node.replacementText.textContent = String(entry.replacement || '');
+  node.copyButton.disabled = !entry.text;
+  node.copyButton.title = entry.text ? '复制这条记录' : '目前没有可复制的文字';
+}
+
+function showCopyStatus(message, isError) {
+  const element = document.getElementById('copyStatus');
+  element.textContent = String(message || '');
+  element.classList.toggle('error', Boolean(isError));
 }
 
 function updateEmpty() {
@@ -80,32 +106,29 @@ function updateEmpty() {
     if (existing) existing.remove();
     return;
   }
-  if (!existing) {
-    const message = '还没有 ' + SITE_LABELS[selectedSite] + ' 的' + (KIND_LABELS[selectedKind] || '记录') +
-      '。切换到这个 AI 并开始对话后，捕获到的内容会显示在这里。';
-    list.appendChild(makeElement('div', 'empty', message));
-  } else {
-    existing.textContent = '还没有 ' + SITE_LABELS[selectedSite] + ' 的' + (KIND_LABELS[selectedKind] || '记录') +
-      '。切换到这个 AI 并开始对话后，捕获到的内容会显示在这里。';
-  }
+  const message = '还没有 ' + SITE_LABELS[selectedSite] + ' 的' + (KIND_LABELS[selectedKind] || '记录') +
+    '。切换到这个 AI 并开始对话后，捕获到的内容会显示在这里。';
+  if (!existing) list.appendChild(makeElement('div', 'empty', message));
+  else existing.textContent = message;
 }
 
 function applyEntry(entry) {
   if (!entry || typeof entry.key !== 'string') return;
   entries.set(entry.key, entry);
+  if (!belongsToCurrentView(entry)) {
+    const oldNode = nodes.get(entry.key);
+    if (oldNode) {
+      oldNode.root.remove();
+      nodes.delete(entry.key);
+    }
+    return;
+  }
   let node = nodes.get(entry.key);
   if (!node) {
     node = createEntry(entry);
     nodes.set(entry.key, node);
   }
-  node.root.hidden = !belongsToCurrentView(entry);
-  node.root.className = 'entry ' + entry.kind;
-  node.site.textContent = String(entry.site || SITE_LABELS[siteKeyForEntry(entry)] || 'unknown') + ' · ' + formatTime(entry.ts);
-  node.text.textContent = String(entry.text || '');
-  node.retracted.hidden = !entry.retracted;
-  node.replacement.hidden = !entry.retracted;
-  node.replacementText.textContent = String(entry.replacement || '');
-  updateEmpty();
+  renderEntry(entry, node);
 }
 
 function upsert(batch) {
@@ -122,7 +145,13 @@ function refreshVisibility() {
   });
   for (const [key, node] of nodes) {
     const entry = entries.get(key);
-    node.root.hidden = !entry || !belongsToCurrentView(entry);
+    if (!entry || !belongsToCurrentView(entry)) {
+      node.root.remove();
+      nodes.delete(key);
+    }
+  }
+  for (const entry of entries.values()) {
+    if (belongsToCurrentView(entry) && !nodes.has(entry.key)) applyEntry(entry);
   }
   updateEmpty();
 }
@@ -143,17 +172,27 @@ function setSelectedSite(info) {
   refreshVisibility();
 }
 
-function currentTabText() {
-  return Array.from(entries.values())
+function currentTabText(maxChars = 50000000) {
+  const current = Array.from(entries.values())
     .filter(belongsToCurrentView)
-    .sort((left, right) => left.ts - right.ts)
-    .map((entry, index) => {
-      let block = '【' + (index + 1) + '】' + SITE_LABELS[selectedSite] + ' · ' +
-        String(entry.site || '') + ' · ' + formatTime(entry.ts) + '\n' + entry.text;
-      if (entry.retracted) block += '\n\n[检测到的替换内容]\n' + (entry.replacement || '');
-      return block;
-    })
-    .join('\n\n--------------------------------\n\n');
+    .sort((left, right) => left.ts - right.ts);
+  const separator = '\n\n--------------------------------\n\n';
+  const blocks = [];
+  let totalChars = 0;
+  for (let index = 0; index < current.length; index += 1) {
+    const entry = current[index];
+    let block = '【' + (index + 1) + '】' + SITE_LABELS[selectedSite] + ' · ' +
+      String(entry.site || '') + ' · ' + formatTime(entry.ts) + '\n' + entry.text;
+    if (entry.retracted) block += '\n\n[检测到的替换内容]\n' + (entry.replacement || '');
+    totalChars += block.length + (index > 0 ? separator.length : 0);
+    if (totalChars > maxChars) {
+      throw new Error(maxChars <= 5000000
+        ? '当前内容超过单次复制上限，请使用“导出 TXT”。'
+        : '当前记录超过 5000 万字符，无法一次性导出。');
+    }
+    blocks.push(block);
+  }
+  return blocks.join(separator);
 }
 
 function renderProxy(state) {
@@ -197,14 +236,23 @@ document.querySelectorAll('[data-nav]').forEach((button) => {
   button.addEventListener('click', () => window.api.navigate(button.dataset.nav));
 });
 
-document.getElementById('copyAll').addEventListener('click', () => window.api.copy(currentTabText()));
+document.getElementById('copyAll').addEventListener('click', async () => {
+  try {
+    const text = currentTabText(5000000);
+    if (!text.trim()) throw new Error('当前 AI 标签没有可复制的记录。');
+    const result = await window.api.copy(text);
+    showCopyStatus('已复制当前 AI 的 ' + Number(result.characters || 0).toLocaleString() + ' 个字符。', false);
+  } catch (error) {
+    showCopyStatus(error && error.message ? error.message : '复制失败，请重试。', true);
+  }
+});
 
 document.getElementById('export').addEventListener('click', async () => {
   try {
-    const result = await window.api.exportTxt(currentTabText());
-    if (result && result.saved) setProxyMessage('当前 AI 标签记录已导出。', false);
-  } catch (_error) {
-    setProxyMessage('导出失败，请检查保存位置是否可写。', true);
+    const result = await window.api.exportTxt(currentTabText(50000000));
+    if (result && result.saved) showCopyStatus('当前 AI 标签记录已导出。', false);
+  } catch (error) {
+    showCopyStatus(error && error.message ? error.message : '导出失败，请检查保存位置是否可写。', true);
   }
 });
 
