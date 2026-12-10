@@ -75,7 +75,8 @@ function collectCandidates(value) {
       for (const candidate of node.candidates) {
         const content = candidate && candidate.content;
         const parts = content && Array.isArray(content.parts) ? content.parts : [];
-        const texts = parts.filter((part) => part && typeof part.text === 'string').map((part) => part.text);
+        const texts = parts.map((part) => typeof part === 'string' ? part : (part && typeof part.text === 'string' ? part.text : null))
+          .filter((part) => part !== null);
         if (texts.length) output.push({ text: texts.join(''), mode: 'snapshot' });
       }
       return;
@@ -91,8 +92,14 @@ function collectCandidates(value) {
       return;
     }
 
+    if (Array.isArray(node.content) && node.content.every((part) => typeof part === 'string')) {
+      output.push({ text: node.content.join(''), mode: 'snapshot' });
+      return;
+    }
+
     if (node.content && typeof node.content === 'object' && Array.isArray(node.content.parts)) {
-      const texts = node.content.parts.filter((part) => part && typeof part.text === 'string').map((part) => part.text);
+      const texts = node.content.parts.map((part) => typeof part === 'string' ? part : (part && typeof part.text === 'string' ? part.text : null))
+        .filter((part) => part !== null);
       if (texts.length) {
         output.push({ text: texts.join(''), mode: 'snapshot' });
         return;

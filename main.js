@@ -185,11 +185,14 @@ async function createApplicationWindow() {
   proxyManager.onStatus(sendProxyState);
   registerIpc();
 
-  await Promise.all([
-    siteView.webContents.loadURL(SITES.deepseek),
-    panelView.webContents.loadFile(path.join(__dirname, 'panel.html')),
-  ]);
+  // 不等待远端 AI 网站加载完成才显示窗口，避免网络不通时整个应用看起来像没启动。
   windowRef.show();
+  siteView.webContents.loadURL(SITES.deepseek).catch((error) => {
+    console.error('AI 网站加载失败；请检查网络或 SOCKS5 设置。', error && error.message ? error.message : '');
+  });
+  panelView.webContents.loadFile(path.join(__dirname, 'panel.html')).catch((error) => {
+    console.error('记录面板加载失败。', error && error.message ? error.message : '');
+  });
 }
 
 app.whenReady().then(() => createApplicationWindow()).catch((error) => {
