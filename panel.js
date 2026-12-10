@@ -172,17 +172,27 @@ function setSelectedSite(info) {
   refreshVisibility();
 }
 
-function currentTabText() {
-  return Array.from(entries.values())
+function currentTabText(maxChars = 50000000) {
+  const current = Array.from(entries.values())
     .filter(belongsToCurrentView)
-    .sort((left, right) => left.ts - right.ts)
-    .map((entry, index) => {
-      let block = '【' + (index + 1) + '】' + SITE_LABELS[selectedSite] + ' · ' +
-        String(entry.site || '') + ' · ' + formatTime(entry.ts) + '\n' + entry.text;
-      if (entry.retracted) block += '\n\n[检测到的替换内容]\n' + (entry.replacement || '');
-      return block;
-    })
-    .join('\n\n--------------------------------\n\n');
+    .sort((left, right) => left.ts - right.ts);
+  const separator = '\n\n--------------------------------\n\n';
+  const blocks = [];
+  let totalChars = 0;
+  for (let index = 0; index < current.length; index += 1) {
+    const entry = current[index];
+    let block = '【' + (index + 1) + '】' + SITE_LABELS[selectedSite] + ' · ' +
+      String(entry.site || '') + ' · ' + formatTime(entry.ts) + '\n' + entry.text;
+    if (entry.retracted) block += '\n\n[检测到的替换内容]\n' + (entry.replacement || '');
+    totalChars += block.length + (index > 0 ? separator.length : 0);
+    if (totalChars > maxChars) {
+      throw new Error(maxChars <= 5000000
+        ? '当前内容超过单次复制上限，请使用“导出 TXT”。'
+        : '当前记录超过 5000 万字符，无法一次性导出。');
+    }
+    blocks.push(block);
+  }
+  return blocks.join(separator);
 }
 
 function renderProxy(state) {
