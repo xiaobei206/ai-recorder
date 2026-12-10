@@ -249,10 +249,10 @@ document.getElementById('copyAll').addEventListener('click', async () => {
 
 document.getElementById('export').addEventListener('click', async () => {
   try {
-    const result = await window.api.exportTxt(currentTabText());
-    if (result && result.saved) setProxyMessage('当前 AI 标签记录已导出。', false);
-  } catch (_error) {
-    setProxyMessage('导出失败，请检查保存位置是否可写。', true);
+    const result = await window.api.exportTxt(currentTabText(50000000));
+    if (result && result.saved) showCopyStatus('当前 AI 标签记录已导出。', false);
+  } catch (error) {
+    showCopyStatus(error && error.message ? error.message : '导出失败，请检查保存位置是否可写。', true);
   }
 });
 
