@@ -236,7 +236,16 @@ document.querySelectorAll('[data-nav]').forEach((button) => {
   button.addEventListener('click', () => window.api.navigate(button.dataset.nav));
 });
 
-document.getElementById('copyAll').addEventListener('click', () => window.api.copy(currentTabText()));
+document.getElementById('copyAll').addEventListener('click', async () => {
+  try {
+    const text = currentTabText(5000000);
+    if (!text.trim()) throw new Error('当前 AI 标签没有可复制的记录。');
+    const result = await window.api.copy(text);
+    showCopyStatus('已复制当前 AI 的 ' + Number(result.characters || 0).toLocaleString() + ' 个字符。', false);
+  } catch (error) {
+    showCopyStatus(error && error.message ? error.message : '复制失败，请重试。', true);
+  }
+});
 
 document.getElementById('export').addEventListener('click', async () => {
   try {
