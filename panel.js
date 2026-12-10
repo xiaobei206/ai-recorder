@@ -145,7 +145,13 @@ function refreshVisibility() {
   });
   for (const [key, node] of nodes) {
     const entry = entries.get(key);
-    node.root.hidden = !entry || !belongsToCurrentView(entry);
+    if (!entry || !belongsToCurrentView(entry)) {
+      node.root.remove();
+      nodes.delete(key);
+    }
+  }
+  for (const entry of entries.values()) {
+    if (belongsToCurrentView(entry) && !nodes.has(entry.key)) applyEntry(entry);
   }
   updateEmpty();
 }
