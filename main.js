@@ -202,6 +202,7 @@ async function createApplicationWindow() {
       },
     });
     siteViews.set(key, view);
+    view.webContents.setBackgroundThrottling(true);
     windowRef.contentView.addChildView(view);
 
     view.webContents.setWindowOpenHandler(({ url }) => {
