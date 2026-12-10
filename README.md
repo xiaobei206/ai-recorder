@@ -1,16 +1,17 @@
 # AI Recorder
 
-AI Recorder 是一个本地优先的 Electron 桌面应用：左侧打开 AI 聊天网页，右侧实时保存页面文字与可识别的响应流。记录默认写入本机应用数据目录，不会由本应用上传。
+AI Recorder 是一个本地优先的 Electron 桌面应用：左侧以独立标签打开 DeepSeek、Gemini、ChatGPT，右侧实时保存当前 AI 的页面文字与可识别的响应流。记录默认写入本机应用数据目录，不会由本应用上传。
 
 ## 当前功能
 
-- Electron BaseWindow + WebContentsView，站点登录态使用独立的持久化 partition。
-- DeepSeek、Gemini、ChatGPT 站点按钮；页面文字、网络解析、原始流三个记录标签。
+- Electron BaseWindow + 多个 WebContentsView。
+- DeepSeek、Gemini、ChatGPT 使用独立的持久化 session partition，各自保留登录状态。
+- 顶部 AI 标签和右侧记录面板同步切换；每个 AI 的网络解析、页面文字和原始流互相隔离。
 - 记录按 key 增量更新；原始流仅追加。页面或解析文本缩短、改写时保留旧文本并标记替换内容。
-- 记录本地落盘，支持逐条复制、复制当前标签全部内容、导出 TXT 和手动清空。
-- HTTP 代理与 SOCKS5 代理可选；两者均支持不认证或用户名/密码认证。
+- 复制当前 AI 的当前记录类型、逐条复制、导出 TXT；清空按钮只删除当前 AI 的记录。
+- HTTP 代理与 SOCKS5 代理可选；两者均支持不认证或用户名/密码认证，并同时应用到三个 AI session。
 - HTTP 代理使用 Chromium 代理支持；SOCKS5 使用本机回环 HTTP-to-SOCKS5 桥接，以支持 SOCKS5 用户名/密码。
-- 认证信息在 Electron safeStorage 可用时加密保存；无法安全保存时不会以明文保存，认证信息仅在当前运行中有效。
+- 认证信息在 Electron safeStorage 可用时加密保存；无法安全保存时不会以明文持久化，认证信息仅在当前运行中有效。
 - GitHub Actions 运行语法检查和单元测试；发布版本时构建 Windows NSIS 安装包与 macOS DMG。
 
 ## 环境与运行
@@ -33,7 +34,7 @@ SOCKS5 桥接服务只监听 127.0.0.1 的随机端口，不对局域网开放�
 
 ## 数据与隐私
 
-- 记录写在 Electron userData 目录中的 log.json。可在应用内手动清空记录。
+- 记录写在 Electron userData 目录中的 log.json。可在当前 AI 标签内清空对应站点的记录。
 - 已脱敏的网络记录 URL 不保留查询字符串，但响应正文仍可能含有私人信息；请勿把日志公开分享。
 - 页面监听器只采集本地页面中已显示的助手回复；CDP 网络记录只针对支持站点中的目标响应。此工具无法恢复从未传到本机的服务端内容，也不能保证站点协议变化后解析器始终有效。
 - 不绕过登录、验证码或访问控制；不伪造浏览器 UA。内嵌浏览器可能被站点限制，遇到拒绝访问应使用站点允许的方式。

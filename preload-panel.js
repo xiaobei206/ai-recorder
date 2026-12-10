@@ -15,9 +15,10 @@ contextBridge.exposeInMainWorld('api', Object.freeze({
   onProxyStatus: (callback) => subscribe('proxy:status', callback),
   onUpsert: (callback) => subscribe('records:upsert', callback),
   onReset: (callback) => subscribe('records:reset', callback),
+  onSiteReset: (callback) => subscribe('records:site-reset', callback),
   onSiteChanged: (callback) => subscribe('site:changed', callback),
   copy: (value) => ipcRenderer.send('records:copy', value),
-  clear: () => ipcRenderer.send('records:clear'),
+  clear: (siteKey) => ipcRenderer.send('records:clear', siteKey),
   navigate: (key) => ipcRenderer.send('site:navigate', key),
   exportTxt: (value) => ipcRenderer.invoke('records:export', value),
 }));

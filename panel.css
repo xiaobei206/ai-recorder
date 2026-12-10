@@ -26,6 +26,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 button { border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: CanvasText; padding: 5px 8px; transition: background .12s ease, border-color .12s ease; }
 button:hover { border-color: color-mix(in srgb, CanvasText 28%, transparent); }
 .site-button { flex: 1; min-width: 0; white-space: nowrap; }
+.site-button.active { color: CanvasText; background: var(--surface); border-color: color-mix(in srgb, var(--blue) 65%, transparent); box-shadow: inset 0 -2px var(--blue); font-weight: 650; }
+.site-hint { margin: -3px 0 8px; color: var(--muted); font-size: 10px; line-height: 1.4; }
 .tab-row { border-bottom: 1px solid var(--border); gap: 3px; margin: 0 -1px 8px; }
 .tab { border: 0; border-radius: 6px 6px 0 0; background: transparent; color: var(--muted); flex: 1; padding: 7px 4px; }
 .tab.on { color: CanvasText; background: var(--surface); box-shadow: inset 0 -2px var(--blue); }
