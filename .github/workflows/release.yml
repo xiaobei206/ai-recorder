@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - "v*"
+    branches:
+      - "release/**"
 
 permissions:
   contents: write
@@ -49,11 +51,24 @@ jobs:
     needs: [build-windows, build-macos]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - name: Resolve release tag
+        id: release_tag
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+            echo "name=$(printf '%s' "$GITHUB_REF_NAME" | sed 's|^release/||')" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
+      - name: Publish GitHub Release and upload installers
+        uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.release_tag.outputs.name }}
+          target_commitish: ${{ github.sha }}
           files: artifacts/*
           generate_release_notes: true

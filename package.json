@@ -1,12 +1,12 @@
 {
   "name": "ai-recorder",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local-first desktop recorder for AI chat response text",
   "main": "main.js",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "check": "node --check main.js && node --check network.js && node --check store.js && node --check proxy/socks5-http-bridge.js && node --check proxy/proxy-manager.js && node --check parsers/index.js && node --check preload-site.js && node --check preload-panel.js && node --check panel.js",
+    "check": "node --check main.js && node --check network.js && node --check store.js && node --check proxy/socks5-http-bridge.js && node --check proxy/http-proxy.js && node --check proxy/proxy-manager.js && node --check parsers/index.js && node --check preload-site.js && node --check preload-panel.js && node --check panel.js",
     "test": "node --test",
     "dist": "electron-builder"
   },
@@ -33,16 +33,9 @@
       "LICENSE",
       "package.json"
     ],
-    "directories": {
-      "output": "release"
-    },
-    "mac": {
-      "target": ["dmg"],
-      "category": "public.app-category.productivity"
-    },
-    "win": {
-      "target": ["nsis"]
-    },
+    "directories": { "output": "release" },
+    "mac": { "target": ["dmg"], "category": "public.app-category.productivity" },
+    "win": { "target": ["nsis"] },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
