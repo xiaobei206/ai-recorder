@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <title>AI Recorder</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <header id="header">
+    <div class="brand-row">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <strong>AI Recorder</strong>
+      </div>
+      <span id="siteBadge" class="site-badge">等待页面</span>
+    </div>
+
+    <nav class="site-nav" aria-label="AI 站点">
+      <button data-nav="deepseek" class="site-button">DeepSeek</button>
+      <button data-nav="gemini" class="site-button">Gemini</button>
+      <button data-nav="chatgpt" class="site-button">ChatGPT</button>
+    </nav>
+
+    <div class="tab-row" role="tablist" aria-label="记录类型">
+      <button class="tab on" data-kind="parsed" role="tab">网络解析</button>
+      <button class="tab" data-kind="dom" role="tab">页面文字</button>
+      <button class="tab" data-kind="raw" role="tab">原始流</button>
+    </div>
+
+    <div class="action-row">
+      <button id="copyAll" class="button secondary">复制当前标签</button>
+      <button id="export" class="button secondary">导出 TXT</button>
+      <button id="clear" class="button danger-outline">清空</button>
+    </div>
+
+    <details id="proxySettings">
+      <summary>SOCKS5 代理</summary>
+      <div class="proxy-content">
+        <label class="proxy-toggle">
+          <input id="proxyEnabled" type="checkbox">
+          <span>启用 SOCKS5 代理</span>
+        </label>
+        <div class="proxy-grid">
+          <label class="field">
+            <span>代理主机</span>
+            <input id="proxyHost" type="text" inputmode="url" placeholder="127.0.0.1 或 proxy.example.com" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>端口</span>
+            <input id="proxyPort" type="number" min="1" max="65535" value="1080" inputmode="numeric">
+          </label>
+          <label class="field full">
+            <span>用户名（可选）</span>
+            <input id="proxyUsername" type="text" autocomplete="off" placeholder="无认证可留空">
+          </label>
+          <label class="field full">
+            <span>密码（可选）</span>
+            <input id="proxyPassword" type="password" autocomplete="new-password" placeholder="应用后会清空输入框">
+          </label>
+        </div>
+        <div class="proxy-actions">
+          <button id="testProxy" class="button secondary">测试连接</button>
+          <button id="applyProxy" class="button primary">应用代理</button>
+        </div>
+        <p id="proxyStatus" class="proxy-status" aria-live="polite">直连模式</p>
+        <p class="small-note">代理只监听本机回环地址。故障时请求失败，不会自动直连；认证信息不会以明文保存。</p>
+      </div>
+    </details>
+  </header>
+
+  <main id="list" aria-live="polite"></main>
+  <footer id="footer">记录仅保存在本机 · 可随时导出或清空</footer>
+  <script src="panel.js"></script>
+</body>
+</html>

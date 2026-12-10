@@ -1,0 +1,53 @@
+{
+  "name": "ai-recorder",
+  "version": "0.1.0",
+  "description": "Local-first desktop recorder for AI chat response text",
+  "main": "main.js",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check main.js && node --check network.js && node --check store.js && node --check proxy/socks5-http-bridge.js && node --check proxy/proxy-manager.js && node --check parsers/index.js && node --check preload-site.js && node --check preload-panel.js && node --check panel.js",
+    "test": "node --test",
+    "dist": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.8.1"
+  },
+  "build": {
+    "appId": "com.xiaobei206.airecorder",
+    "productName": "AI Recorder",
+    "asar": true,
+    "files": [
+      "main.js",
+      "network.js",
+      "store.js",
+      "proxy/**/*",
+      "parsers/**/*",
+      "preload-site.js",
+      "preload-panel.js",
+      "panel.html",
+      "panel.css",
+      "panel.js",
+      "README.md",
+      "LICENSE",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "mac": {
+      "target": ["dmg"],
+      "category": "public.app-category.productivity"
+    },
+    "win": {
+      "target": ["nsis"]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}
