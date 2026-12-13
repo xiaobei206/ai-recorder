@@ -69,6 +69,13 @@ function startCapture() {
     }
   };
 
+  const scan = () => {
+    try {
+      // Recheck only the site's assistant-message selector, not the whole DOM.
+      document.querySelectorAll(selector).forEach(push);
+    } catch (_error) {}
+  };
+
   const observer = new MutationObserver((records) => {
     for (const record of records) {
       collectClosest(record.target);
@@ -86,7 +93,10 @@ function startCapture() {
     characterData: true,
   });
 
-  document.querySelectorAll(selector).forEach(schedulePush);
+  // The mutation observer is low-latency; the 250 ms pass is a reliability
+  // backstop for sites that update text without a useful observed mutation.
+  scan();
+  window.setInterval(scan, 250);
 }
 
 if (document.readyState === 'loading') {

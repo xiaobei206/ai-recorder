@@ -20,5 +20,5 @@ contextBridge.exposeInMainWorld('api', Object.freeze({
   copy: (value) => ipcRenderer.invoke('records:copy', value),
   clear: (siteKey) => ipcRenderer.send('records:clear', siteKey),
   navigate: (key) => ipcRenderer.send('site:navigate', key),
-  exportTxt: (value) => ipcRenderer.invoke('records:export', value),
+  exportRecord: (value) => ipcRenderer.invoke('records:export', value),
 }));

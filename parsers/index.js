@@ -16,13 +16,16 @@ function isTarget(url) {
     const parsed = new URL(url);
     if (!isSupportedHost(parsed.hostname)) return false;
     const path = parsed.pathname.toLowerCase();
+
     if (parsed.hostname.endsWith('deepseek.com')) {
-      return /\/api\/.*(completion|chat)|\/api\/v\d+\/chat/i.test(path);
+      return /\/api\/.*(completion|chat|message|response|stream)/i.test(path);
     }
     if (parsed.hostname === 'gemini.google.com') {
-      return /streamgenerate|batchexecute|generatecontent/i.test(path);
+      return /streamgenerate|batchexecute|generatecontent|generativelanguage/i.test(path) ||
+        (path.includes('/data/') && parsed.searchParams.has('rpcids'));
     }
-    return /\/backend-api\/(conversation|f\/conversation|responses)/i.test(path);
+    return /\/backend-api\/.*(conversation|responses|messages|completion|stream)/i.test(path) ||
+      /\/(conversation|responses)$/i.test(path);
   } catch (_error) {
     return false;
   }
@@ -42,13 +45,40 @@ function utf8PrefixLength(value, byteCount) {
 
 function collectCandidates(value) {
   const output = [];
-  const walk = (node) => {
-    if (node === null || node === undefined) return;
+  const walk = (node, depth = 0) => {
+    if (node === null || node === undefined || depth > 8) return;
+
+    if (typeof node === 'string') {
+      // Gemini batchexecute can wrap its JSON payload inside a JSON string.
+      // Parse only JSON-looking strings to avoid treating normal prose as structure.
+      const source = node.trim().replace(/^\)\]\}'(?:\r?\n)?/, '');
+      if (depth < 8 && source.length > 0 && source.length <= 10000000 && /^[\[{]/.test(source)) {
+        try {
+          const embedded = JSON.parse(source);
+          if (embedded && typeof embedded === 'object') walk(embedded, depth + 1);
+        } catch (_error) {}
+      }
+      return;
+    }
+
     if (Array.isArray(node)) {
-      for (const item of node) walk(item);
+      for (const item of node) walk(item, depth + 1);
       return;
     }
     if (typeof node !== 'object') return;
+
+    if (node.type === 'response.output_text.delta' && typeof node.delta === 'string') {
+      output.push({ text: node.delta, mode: 'append' });
+      return;
+    }
+    if (node.type === 'response.output_text.done' && typeof node.text === 'string') {
+      output.push({ text: node.text, mode: 'snapshot' });
+      return;
+    }
+    if (node.type === 'output_text' && typeof node.text === 'string') {
+      output.push({ text: node.text, mode: 'snapshot' });
+      return;
+    }
 
     if (typeof node.p === 'string' && typeof node.v === 'string' && /content|text/i.test(node.p)) {
       output.push({ text: node.v, mode: String(node.o || '').toUpperCase() === 'APPEND' ? 'append' : 'snapshot' });
@@ -106,9 +136,15 @@ function collectCandidates(value) {
       }
     }
 
-    const keys = ['response', 'message', 'content', 'modelTurn', 'turn', 'parts', 'data'];
+    if (node.type && /delta$/.test(String(node.type)) && typeof node.delta === 'string') {
+      output.push({ text: node.delta, mode: 'append' });
+      return;
+    }
+
+    const keys = ['response', 'message', 'content', 'modelTurn', 'turn', 'parts', 'data',
+      'output', 'items', 'messages', 'results', 'result'];
     for (const key of keys) {
-      if (Object.prototype.hasOwnProperty.call(node, key)) walk(node[key]);
+      if (Object.prototype.hasOwnProperty.call(node, key)) walk(node[key], depth + 1);
     }
   };
   walk(value);
@@ -188,6 +224,28 @@ class JsonStreamParser {
     }
     return this.output;
   }
+
+  finish() {
+    const remaining = this.buffer;
+    this.buffer = '';
+    if (this.mode === 'sse') {
+      for (const source of remaining.split('\n')) {
+        const line = source.replace(/\r$/, '').trim();
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (payload && payload !== '[DONE]') this.consumeJson(payload);
+      }
+    } else {
+      const source = remaining.trim();
+      if (source.startsWith('data:')) {
+        const payload = source.slice(5).trim();
+        if (payload && payload !== '[DONE]') this.consumeJson(payload);
+      } else if (source.startsWith('{') || source.startsWith('[')) {
+        this.consumeJson(source);
+      }
+    }
+    return this.output;
+  }
 }
 
 function getParser(url) {
@@ -198,7 +256,7 @@ function getParser(url) {
   if (hostname === 'chatgpt.com' || hostname.endsWith('.chatgpt.com') || hostname === 'chat.openai.com') {
     return new JsonStreamParser('sse');
   }
-  return { push: () => '' };
+  return { push: () => '', finish: () => '' };
 }
 
-module.exports = { getParser, isTarget, isSupportedHost };
+module.exports = { getParser, isTarget, isSupportedHost, collectCandidates, JsonStreamParser };

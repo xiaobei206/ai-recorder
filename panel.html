@@ -26,7 +26,8 @@
     </div>
     <div class="action-row">
       <button id="copyAll" class="button secondary">复制当前 AI</button>
-      <button id="export" class="button secondary">导出 TXT</button>
+      <button id="exportTxt" class="button secondary">导出 TXT</button>
+      <button id="exportMd" class="button secondary">导出 MD</button>
       <button id="clear" class="button danger-outline">清空当前</button>
     </div>
     <p id="copyStatus" class="copy-status" role="status" aria-live="polite">复制状态：就绪</p>
@@ -73,6 +74,7 @@
   </header>
   <main id="list" aria-live="polite"></main>
   <footer id="footer">记录仅保存在本机 · 当前清空操作只影响所选 AI</footer>
+  <script src="export-format.js"></script>
   <script src="panel.js"></script>
 </body>
 </html>
