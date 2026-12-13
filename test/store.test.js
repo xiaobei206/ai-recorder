@@ -59,3 +59,24 @@ test('页面文本明显变短或被替换时保留旧文并标记', async (t) =
   assert.equal(store.all().length, 0);
   await store.close();
 });
+
+test('流结束时解析没有换行结尾的最后一个 SSE 事件', async (t) => {
+  const directory = tempDirectory();
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const store = new Store(path.join(directory, 'log.json'));
+  const url = 'https://chatgpt.com/backend-api/responses';
+
+  store.ingestNet({ reqId: 'final-line', url, start: true, chunk: '', done: false });
+  store.ingestNet({
+    reqId: 'final-line',
+    url,
+    chunk: 'data: {"type":"response.output_text.delta","delta":"尾部正文"}',
+    done: false,
+  });
+  store.ingestNet({ reqId: 'final-line', url, chunk: '', done: true });
+
+  const parsed = store.all().find((entry) => entry.key === 'parsed:final-line');
+  assert.ok(parsed);
+  assert.equal(parsed.text, '尾部正文');
+  await store.close();
+});
