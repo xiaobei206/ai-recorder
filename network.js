@@ -15,18 +15,23 @@ function attachNetwork(webContents, onEvent) {
     return () => {};
   }
 
-  debuggerApi.sendCommand('Network.enable').catch(() => {});
-
   const send = (event) => {
     try { onEvent(event); } catch (_error) {}
   };
 
   const decodeChunk = (record, base64) => {
-    if (!base64) return;
+    if (typeof base64 !== 'string' || base64.length === 0) return;
+    let bytes;
+    try {
+      bytes = Buffer.from(base64, 'base64');
+    } catch (_error) {
+      return;
+    }
+    if (!bytes.length) return;
     record.gotChunk = true;
     let chunk = '';
     try {
-      chunk = record.decoder.decode(Buffer.from(base64, 'base64'), { stream: true });
+      chunk = record.decoder.decode(bytes, { stream: true });
     } catch (_error) {
       chunk = '';
     }
@@ -35,7 +40,13 @@ function attachNetwork(webContents, onEvent) {
 
   const finish = async (requestId, failed) => {
     const record = requests.get(requestId);
-    if (!record) return;
+    if (!record || record.finishing) return;
+    record.finishing = true;
+
+    // streamResourceContent may still be returning its pre-stream buffer.
+    // Wait for it so buffered bytes are emitted before later dataReceived chunks.
+    try { await record.streamPromise; } catch (_error) {}
+
     if (!record.gotChunk && !failed) {
       try {
         const response = await debuggerApi.sendCommand('Network.getResponseBody', { requestId });
@@ -44,9 +55,10 @@ function attachNetwork(webContents, onEvent) {
           : Buffer.from(String(response.body || ''), 'utf8').toString('base64');
         decodeChunk(record, encoded);
       } catch (_error) {
-        // 某些流式响应无法在结束后读取正文；原始分块仍会保留。
+        // Some streaming responses cannot be read after completion; keep whatever was captured.
       }
     }
+
     try {
       const trailing = record.decoder.decode();
       if (trailing) send({ reqId: record.id, url: record.url, chunk: trailing, done: false });
@@ -70,26 +82,47 @@ function attachNetwork(webContents, onEvent) {
         url: response.url,
         decoder: new TextDecoder('utf-8'),
         gotChunk: false,
+        streamReady: false,
+        pendingChunks: [],
+        streamPromise: Promise.resolve(),
+        finishing: false,
       };
       requests.set(params.requestId, record);
       send({ reqId: record.id, url: record.url, chunk: '', done: false, start: true });
 
-      debuggerApi.sendCommand('Network.streamResourceContent', { requestId: params.requestId })
+      record.streamPromise = debuggerApi.sendCommand('Network.streamResourceContent', { requestId: params.requestId })
         .then((result) => {
+          // CDP returns pre-stream bytes first; emit them before any queued live chunks.
           if (result && result.bufferedData) decodeChunk(record, result.bufferedData);
+          record.streamReady = true;
+          const queued = record.pendingChunks.splice(0);
+          queued.forEach((chunk) => decodeChunk(record, chunk));
         })
-        .catch(() => {});
+        .catch(() => {
+          // Older Chromium builds may not support this command. Keep data events and
+          // fall back to getResponseBody at completion when no stream bytes were read.
+          record.streamReady = true;
+          const queued = record.pendingChunks.splice(0);
+          queued.forEach((chunk) => decodeChunk(record, chunk));
+        });
     } else if (method === 'Network.dataReceived') {
       const record = requests.get(params.requestId);
-      if (record && typeof params.data === 'string' && params.data) decodeChunk(record, params.data);
+      if (record && typeof params.data === 'string' && params.data) {
+        if (record.streamReady) decodeChunk(record, params.data);
+        else record.pendingChunks.push(params.data);
+      }
     } else if (method === 'Network.loadingFinished') {
-      finish(params.requestId, false);
+      void finish(params.requestId, false);
     } else if (method === 'Network.loadingFailed') {
-      finish(params.requestId, true);
+      void finish(params.requestId, true);
     }
   };
 
   debuggerApi.on('message', onMessage);
+  debuggerApi.sendCommand('Network.enable').catch(() => {
+    console.error('网络记录初始化失败：Chromium DevTools Protocol Network.enable 未成功。');
+  });
+
   return () => {
     debuggerApi.removeListener('message', onMessage);
     requests.clear();
