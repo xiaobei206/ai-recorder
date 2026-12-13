@@ -130,21 +130,26 @@ function registerIpc() {
   ipcMain.handle('records:copy', (event, text) => {
     if (!isPanelSender(event)) throw new Error('无权复制记录。');
     if (typeof text !== 'string' || text.length === 0) throw new Error('没有可复制的文字。');
-    if (text.length > 5000000) throw new Error('单次复制最多 500 万字符；较大的记录请使用“导出 TXT”。');
+    if (text.length > 5000000) throw new Error('单次复制最多 500 万字符；较大的记录请使用“导出 TXT”或“导出 MD”。');
     clipboard.writeText(text);
     return { copied: true, characters: text.length };
   });
-  ipcMain.handle('records:export', async (event, text) => {
+  ipcMain.handle('records:export', async (event, payload) => {
     if (!isPanelSender(event)) throw new Error('无权导出记录。');
-    if (typeof text !== 'string' || text.length > 50000000) throw new Error('导出内容过大。');
+    if (!payload || typeof payload !== 'object') throw new Error('导出内容无效。');
+    const format = payload.format === 'md' ? 'md' : (payload.format === 'txt' ? 'txt' : '');
+    const text = payload.text;
+    if (!format) throw new Error('导出格式无效。');
+    if (typeof text !== 'string' || text.length > 50000000) throw new Error('导出内容过大或无效。');
+    const extension = format;
     const result = await dialog.showSaveDialog(windowRef, {
-      title: '导出 AI Recorder 记录',
-      defaultPath: 'ai-recorder-log.txt',
-      filters: [{ name: '文本文件', extensions: ['txt'] }],
+      title: format === 'md' ? '导出 AI Recorder Markdown 记录' : '导出 AI Recorder 文本记录',
+      defaultPath: format === 'md' ? 'ai-recorder-log.md' : 'ai-recorder-log.txt',
+      filters: [{ name: format === 'md' ? 'Markdown 文件' : '文本文件', extensions: [extension] }],
     });
     if (result.canceled || !result.filePath) return { saved: false };
     await fs.promises.writeFile(result.filePath, text, 'utf8');
-    return { saved: true };
+    return { saved: true, format: format };
   });
   ipcMain.on('records:clear', (event, siteKey) => {
     if (!isPanelSender(event) || !SITE_KEYS.includes(siteKey)) return;
