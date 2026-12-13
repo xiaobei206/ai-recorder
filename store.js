@@ -261,7 +261,22 @@ class Store {
       }
     }
 
-    if (event.done) this.parsers.delete(requestKey);
+    if (event.done) {
+      const parser = this.parsers.get(requestKey);
+      if (parser && typeof parser.finish === 'function') {
+        try {
+          const parsed = parser.finish();
+          if (typeof parsed === 'string' && parsed.length > 0) {
+            const parsedEntry = this.getEntry('parsed:' + requestKey, 'parsed', host, url, siteKey);
+            this.monotonic(parsedEntry, parsed, false);
+            this.touch(parsedEntry);
+          }
+        } catch (_error) {
+          // 收尾解析失败不得影响原始流记录。
+        }
+      }
+      this.parsers.delete(requestKey);
+    }
     this.touch(raw);
   }
 }
