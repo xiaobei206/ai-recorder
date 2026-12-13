@@ -1,5 +1,7 @@
 # AI Recorder
 
+**当前版本：v0.1.4**（恢复网络解析与 250ms 页面文字采集兜底，新增 Markdown 导出）。
+
 AI Recorder 是一个本地优先的 Electron 桌面应用：左侧以独立标签打开 DeepSeek、Gemini、ChatGPT，右侧实时保存当前 AI 的页面文字与可识别的响应流。记录默认写入本机应用数据目录，不会由本应用上传。
 
 ## 当前功能
