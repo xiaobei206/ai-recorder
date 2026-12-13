@@ -172,27 +172,29 @@ function setSelectedSite(info) {
   refreshVisibility();
 }
 
-function currentTabText(maxChars = 50000000) {
-  const current = Array.from(entries.values())
+function currentTabEntries() {
+  return Array.from(entries.values())
     .filter(belongsToCurrentView)
     .sort((left, right) => left.ts - right.ts);
-  const separator = '\n\n--------------------------------\n\n';
-  const blocks = [];
-  let totalChars = 0;
-  for (let index = 0; index < current.length; index += 1) {
-    const entry = current[index];
-    let block = '【' + (index + 1) + '】' + SITE_LABELS[selectedSite] + ' · ' +
-      String(entry.site || '') + ' · ' + formatTime(entry.ts) + '\n' + entry.text;
-    if (entry.retracted) block += '\n\n[检测到的替换内容]\n' + (entry.replacement || '');
-    totalChars += block.length + (index > 0 ? separator.length : 0);
-    if (totalChars > maxChars) {
-      throw new Error(maxChars <= 5000000
-        ? '当前内容超过单次复制上限，请使用“导出 TXT”。'
-        : '当前记录超过 5000 万字符，无法一次性导出。');
-    }
-    blocks.push(block);
-  }
-  return blocks.join(separator);
+}
+
+function currentTabText(maxChars = 50000000) {
+  return window.AIRecordExport.buildTextExport(currentTabEntries(), {
+    siteLabel: SITE_LABELS[selectedSite],
+    kindLabel: KIND_LABELS[selectedKind],
+    formatTime: formatTime,
+    maxChars: maxChars,
+  });
+}
+
+function currentTabMarkdown(maxChars = 50000000) {
+  return window.AIRecordExport.buildMarkdownExport(currentTabEntries(), {
+    siteLabel: SITE_LABELS[selectedSite],
+    kindLabel: KIND_LABELS[selectedKind],
+    formatTime: formatTime,
+    exportedAt: formatTime(Date.now()),
+    maxChars: maxChars,
+  });
 }
 
 function renderProxy(state) {
@@ -247,14 +249,21 @@ document.getElementById('copyAll').addEventListener('click', async () => {
   }
 });
 
-document.getElementById('export').addEventListener('click', async () => {
+async function exportCurrent(format) {
   try {
-    const result = await window.api.exportTxt(currentTabText(50000000));
-    if (result && result.saved) showCopyStatus('当前 AI 标签记录已导出。', false);
+    const text = format === 'md' ? currentTabMarkdown(50000000) : currentTabText(50000000);
+    if (!text.trim()) throw new Error('当前 AI 标签没有可导出的记录。');
+    const result = await window.api.exportRecord({ text: text, format: format });
+    if (result && result.saved) {
+      showCopyStatus(format === 'md' ? '当前 AI 标签记录已导出为 Markdown。' : '当前 AI 标签记录已导出为 TXT。', false);
+    }
   } catch (error) {
     showCopyStatus(error && error.message ? error.message : '导出失败，请检查保存位置是否可写。', true);
   }
-});
+}
+
+document.getElementById('exportTxt').addEventListener('click', () => exportCurrent('txt'));
+document.getElementById('exportMd').addEventListener('click', () => exportCurrent('md'));
 
 document.getElementById('clear').addEventListener('click', () => {
   const message = '确定清空 ' + SITE_LABELS[selectedSite] + ' 的本地记录？其他 AI 的记录不会受到影响。';
