@@ -343,6 +343,9 @@ class Store {
       return;
     }
 
+    // Ignore a delayed duplicate-source prefix; it is not a real retraction.
+    if (!allowEmpty && incoming.length < entry.text.length && entry.text.startsWith(incoming)) return;
+
     const main = entry.text;
     // Normal growth of the retained answer.
     if (extendsText(main, incoming)) {
