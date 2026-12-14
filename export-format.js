@@ -38,6 +38,11 @@ function buildTextExport(entries, options = {}) {
     const entry = current[index];
     let block = '【' + (index + 1) + '】' + siteLabel + ' · ' +
       String(entry.site || '') + ' · ' + formatTime(entry.ts) + '\n' + String(entry.text || '');
+    if (Array.isArray(entry.revisions) && entry.revisions.length > 0) {
+      entry.revisions.forEach((rev, revIndex) => {
+        block += '\n\n[抢救到的历史阶段 #' + (revIndex + 1) + ']\n' + String(rev || '');
+      });
+    }
     if (entry.retracted) block += '\n\n[检测到的替换内容]\n' + (entry.replacement || '');
     total += block.length + (index > 0 ? separator.length : 0);
     throwIfTooLarge(total, options);
@@ -96,8 +101,13 @@ function buildMarkdownExport(entries, options = {}) {
       const fence = String.fromCharCode(96).repeat(Math.max(3, longestBacktickRun(body) + 1));
       block += fence + '\n' + body + '\n' + fence;
     } else {
-      // Parsed assistant answers intentionally retain their Markdown formatting.
       block += body || '（该条记录为空）';
+    }
+
+    if (Array.isArray(entry.revisions) && entry.revisions.length > 0) {
+      entry.revisions.forEach((rev, revIndex) => {
+        block += '\n\n### 抢救到的历史阶段 #' + (revIndex + 1) + '\n\n' + String(rev || '');
+      });
     }
 
     if (entry.retracted) {
