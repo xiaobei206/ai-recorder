@@ -22,8 +22,8 @@ function siteKeyForEntry(entry) {
   } catch (_error) {}
   if (!host && entry && entry.site) host = String(entry.site).toLowerCase();
   if (host === 'chat.deepseek.com' || host.endsWith('.deepseek.com')) return 'deepseek';
-  if (host === 'gemini.google.com') return 'gemini';
-  if (host === 'chatgpt.com' || host === 'chat.openai.com' || host.endsWith('.chatgpt.com')) return 'chatgpt';
+  if (host === 'gemini.google.com' || host === 'generativelanguage.googleapis.com' || host.endsWith('.clients6.google.com')) return 'gemini';
+  if (host === 'chatgpt.com' || host === 'chat.openai.com' || host === 'api.openai.com' || host.endsWith('.chatgpt.com')) return 'chatgpt';
   return '';
 }
 
@@ -44,6 +44,16 @@ function makeElement(tag, className, text) {
   return element;
 }
 
+function buildCopyPayload(entry) {
+  let text = String(entry.text || '');
+  if (Array.isArray(entry.revisions) && entry.revisions.length > 0) {
+    entry.revisions.forEach((rev, idx) => {
+      text += '\n\n[抢救到的历史阶段 #' + (idx + 1) + ']\n' + String(rev || '');
+    });
+  }
+  return text;
+}
+
 function createEntry(entry) {
   const root = makeElement('article', 'entry ' + entry.kind);
   root.dataset.key = entry.key;
@@ -55,31 +65,34 @@ function createEntry(entry) {
   const retracted = makeElement('span', 'retracted-badge', '页面已撤回 / 内容有变化');
   const copyButton = makeElement('button', 'copy-one', '复制');
   const text = makeElement('pre', 'entry-text');
+  const revisionsBox = makeElement('div', 'revisions');
   const replacement = makeElement('div', 'replacement');
   const replacementTitle = makeElement('span', 'replacement-title', '检测到的替换内容');
   const replacementText = makeElement('pre', 'entry-text');
   retracted.hidden = true;
+  revisionsBox.hidden = true;
   replacement.hidden = true;
   replacement.append(replacementTitle, replacementText);
   labels.append(kind, retracted);
   meta.append(site, labels);
   heading.append(meta, copyButton);
-  root.append(heading, text, replacement);
+  root.append(heading, text, revisionsBox, replacement);
   copyButton.addEventListener('click', async () => {
     const current = entries.get(entry.key);
-    if (!current || !current.text) {
+    const payload = current ? buildCopyPayload(current) : '';
+    if (!payload) {
       showCopyStatus('这条记录目前没有文字可复制。', true);
       return;
     }
     try {
-      const result = await window.api.copy(current.text);
+      const result = await window.api.copy(payload);
       showCopyStatus('已复制 ' + Number(result.characters || 0).toLocaleString() + ' 个字符。', false);
     } catch (error) {
       showCopyStatus(error && error.message ? error.message : '复制失败，请重试。', true);
     }
   });
   list.appendChild(root);
-  return { root, site, retracted, text, replacement, replacementText, copyButton };
+  return { root, site, retracted, text, revisionsBox, replacement, replacementText, copyButton };
 }
 
 function renderEntry(entry, node) {
@@ -87,10 +100,28 @@ function renderEntry(entry, node) {
   node.site.textContent = String(entry.site || SITE_LABELS[siteKeyForEntry(entry)] || 'unknown') + ' · ' + formatTime(entry.ts);
   node.text.textContent = String(entry.text || '');
   node.retracted.hidden = !entry.retracted;
+
+  const revisions = Array.isArray(entry.revisions) ? entry.revisions : [];
+  if (revisions.length > 0) {
+    node.revisionsBox.hidden = false;
+    node.revisionsBox.replaceChildren();
+    revisions.forEach((rev, index) => {
+      const item = makeElement('div', 'revision-item');
+      const title = makeElement('span', 'revision-title', '抢救到的历史阶段 #' + (index + 1));
+      const body = makeElement('pre', 'entry-text', String(rev || ''));
+      item.append(title, body);
+      node.revisionsBox.appendChild(item);
+    });
+  } else {
+    node.revisionsBox.hidden = true;
+    node.revisionsBox.replaceChildren();
+  }
+
   node.replacement.hidden = !entry.retracted;
   node.replacementText.textContent = String(entry.replacement || '');
-  node.copyButton.disabled = !entry.text;
-  node.copyButton.title = entry.text ? '复制这条记录' : '目前没有可复制的文字';
+  const hasCopyable = Boolean(entry.text || revisions.length);
+  node.copyButton.disabled = !hasCopyable;
+  node.copyButton.title = hasCopyable ? '复制这条记录' : '目前没有可复制的文字';
 }
 
 function showCopyStatus(message, isError) {

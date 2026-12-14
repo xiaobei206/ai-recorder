@@ -1,6 +1,6 @@
 {
   "name": "ai-recorder",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Local-first desktop recorder for AI chat response text",
   "main": "main.js",
   "license": "MIT",
@@ -34,9 +34,20 @@
       "LICENSE",
       "package.json"
     ],
-    "directories": { "output": "release" },
-    "mac": { "target": ["dmg"], "category": "public.app-category.productivity" },
-    "win": { "target": ["nsis"] },
+    "directories": {
+      "output": "release"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.productivity"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,

@@ -7,6 +7,7 @@ const {
 } = require('electron');
 const { Store } = require('./store');
 const { attachNetwork } = require('./network');
+const { isTarget } = require('./parsers');
 const { ProxyManager } = require('./proxy/proxy-manager');
 
 const SITES = Object.freeze({
@@ -178,6 +179,23 @@ function registerIpc() {
       text: payload.text,
     });
   });
+  ipcMain.on('hook:net', (event, payload) => {
+    const siteKey = siteKeyForWebContents(event.sender);
+    if (!siteKey || !payload || typeof payload !== 'object') return;
+    if (typeof payload.reqId !== 'string' || payload.reqId.length > 300) return;
+    if (typeof payload.url !== 'string' || payload.url.length > 4096) return;
+    if (typeof payload.chunk !== 'string' || payload.chunk.length > 5 * 1024 * 1024) return;
+    if (!/^https:|^wss:/.test(payload.url) || !isTarget(payload.url)) return;
+    store.ingestNet({
+      reqId: payload.reqId,
+      url: payload.url,
+      chunk: payload.chunk,
+      start: Boolean(payload.start),
+      done: Boolean(payload.done),
+      source: 'hook',
+      siteKey,
+    });
+  });
 }
 
 async function createApplicationWindow() {
@@ -207,7 +225,7 @@ async function createApplicationWindow() {
       },
     });
     siteViews.set(key, view);
-    view.webContents.setBackgroundThrottling(true);
+    view.webContents.setBackgroundThrottling(false);
     windowRef.contentView.addChildView(view);
 
     view.webContents.setWindowOpenHandler(({ url }) => {
